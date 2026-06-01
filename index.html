@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>PostureGuard — AI Posture Monitor</title>
+  <meta name="description" content="Real-time AI posture monitoring using your webcam. Stay upright, stay healthy with PostureGuard." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js" crossorigin="anonymous"></script>
+  <link rel="stylesheet" href="style.css?v=3" />
+</head>
+<body>
+
+  <!-- Animated Background -->
+  <div class="bg-aurora" aria-hidden="true">
+    <div class="aurora-blob aurora-1"></div>
+    <div class="aurora-blob aurora-2"></div>
+    <div class="aurora-blob aurora-3"></div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" role="status" aria-live="polite"></div>
+
+  <!-- Loading Overlay -->
+  <div id="loading-overlay" class="overlay" role="dialog" aria-label="Loading">
+    <div class="overlay-box">
+      <div class="brand-logo" aria-hidden="true">
+        <svg width="52" height="52" viewBox="0 0 52 52" fill="none">
+          <circle cx="26" cy="26" r="24" stroke="url(#lg1)" stroke-width="2.5"/>
+          <circle cx="26" cy="20" r="6" fill="url(#lg1)" opacity="0.9"/>
+          <path d="M14 40c0-6.627 5.373-12 12-12s12 5.373 12 12" stroke="url(#lg1)" stroke-width="2.5" stroke-linecap="round"/>
+          <defs>
+            <linearGradient id="lg1" x1="4" y1="4" x2="48" y2="48" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#7c4dff"/>
+              <stop offset="1" stop-color="#536dfe"/>
+            </linearGradient>
+          </defs>
+        </svg>
+      </div>
+      <div class="spinner"></div>
+      <h2>Loading PostureGuard</h2>
+      <p>Initializing AI pose model…</p>
+      <div class="load-bar"><div class="load-fill" id="load-fill"></div></div>
+    </div>
+  </div>
+
+  <!-- Error Overlay -->
+  <div id="error-overlay" class="overlay hidden" role="dialog" aria-label="Error">
+    <div class="overlay-box glass-box">
+      <div class="emoji" aria-hidden="true">📷</div>
+      <h2>Camera Access Required</h2>
+      <p id="error-msg">Please allow camera access and reload.</p>
+      <button id="retry-btn" class="btn btn-accent">↺ Try Again</button>
+    </div>
+  </div>
+
+  <!-- Onboarding Overlay (first-time) -->
+  <div id="onboarding-overlay" class="overlay hidden" role="dialog" aria-label="Welcome to PostureGuard">
+    <div class="overlay-box glass-box onboarding-box">
+      <div class="onboard-steps">
+        <div class="onboard-step active" id="step-0">
+          <div class="onboard-icon">🧘</div>
+          <h2>Welcome to PostureGuard</h2>
+          <p>Your personal AI-powered posture coach. Let's get you set up in 3 simple steps.</p>
+        </div>
+        <div class="onboard-step" id="step-1">
+          <div class="onboard-icon">📸</div>
+          <h2>Position Your Camera</h2>
+          <p>Sit at your desk and make sure your head, neck, and shoulders are visible in the camera frame.</p>
+        </div>
+        <div class="onboard-step" id="step-2">
+          <div class="onboard-icon">🎯</div>
+          <h2>Calibrate Your Posture</h2>
+          <p>Sit up straight with your best posture, then click <strong>Calibrate Posture</strong>. This becomes your baseline.</p>
+        </div>
+        <div class="onboard-step" id="step-3">
+          <div class="onboard-icon">✅</div>
+          <h2>You're All Set!</h2>
+          <p>PostureGuard will now monitor you in real-time and alert you when you start to slouch.</p>
+        </div>
+      </div>
+      <div class="onboard-dots">
+        <span class="dot active" data-step="0"></span>
+        <span class="dot" data-step="1"></span>
+        <span class="dot" data-step="2"></span>
+        <span class="dot" data-step="3"></span>
+      </div>
+      <div class="onboard-actions">
+        <button class="btn btn-ghost" id="onboard-skip">Skip</button>
+        <button class="btn btn-accent" id="onboard-next">Next →</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Session Summary Modal -->
+  <div id="summary-modal" class="modal-backdrop hidden" role="dialog" aria-label="Session Summary">
+    <div class="modal glass-box">
+      <div class="modal-header">
+        <h2>📊 Session Summary</h2>
+        <button class="icon-btn modal-close" id="summary-close" aria-label="Close">✕</button>
+      </div>
+      <div class="summary-grid">
+        <div class="summary-item">
+          <div class="summary-value" id="sum-duration">—</div>
+          <div class="summary-label">Session Duration</div>
+        </div>
+        <div class="summary-item">
+          <div class="summary-value good" id="sum-score">—</div>
+          <div class="summary-label">Good Posture</div>
+        </div>
+        <div class="summary-item">
+          <div class="summary-value warn" id="sum-slouch">—</div>
+          <div class="summary-label">Slouch Time</div>
+        </div>
+        <div class="summary-item">
+          <div class="summary-value accent" id="sum-streak">—</div>
+          <div class="summary-label">Best Streak</div>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" id="summary-copy">📋 Copy Report</button>
+        <button class="btn btn-accent" id="summary-new">New Session</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Paywall Modal -->
+  <div id="paywall-modal" class="modal-backdrop hidden" role="dialog" aria-label="Unlock PostureGuard Pro">
+    <div class="modal glass-box paywall-box">
+      <div class="paywall-header">
+        <span class="emoji" aria-hidden="true">💎</span>
+        <h2>Unlock PostureGuard Pro</h2>
+        <p>Your free 10-minute active tracking limit has been reached. Go Pro to unlock continuous posture tracking and advanced utility features.</p>
+      </div>
+      
+      <div class="pro-features-list">
+        <div class="pro-feature">
+          <span class="feat-icon">🚀</span>
+          <div class="feat-details">
+            <h4>Unlimited Real-Time AI Monitoring</h4>
+            <p>Maintain your health and focus all day without tracking limits, screen dimming, or pauses.</p>
+          </div>
+        </div>
+        <div class="pro-feature">
+          <span class="feat-icon">⏰</span>
+          <div class="feat-details">
+            <h4>Custom Break Reminders & Alarms</h4>
+            <p>Set personalized ergonomic reminders to stand and stretch on your schedule.</p>
+          </div>
+        </div>
+        <div class="pro-feature">
+          <span class="feat-icon">🎨</span>
+          <div class="feat-details">
+            <h4>Exclusive Theme Accents</h4>
+            <p>Unlock all design accent colors and high-performance visual backdrops.</p>
+          </div>
+        </div>
+        <div class="pro-feature">
+          <span class="feat-icon">📊</span>
+          <div class="feat-details">
+            <h4>Full Analytics & Persistent Achievements</h4>
+            <p>Access advanced session summaries and permanently unlock all reward badges.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="paywall-pricing">
+        <div class="price-wrap">
+          <span class="price-strike">$59.99</span>
+          <span class="price-active">$29.99</span>
+          <span class="price-period">one-time payment</span>
+        </div>
+        <span class="price-badge">🔥 50% LAUNCH DISCOUNT</span>
+      </div>
+
+      <div class="paywall-actions">
+        <button id="paywall-btn" class="btn btn-accent btn-pay">⚡ Get Lifetime Access Now</button>
+      </div>
+
+      <div class="paywall-activation">
+        <p>Already paid? Enter your Razorpay Payment ID:</p>
+        <div class="activation-row">
+          <input type="text" id="activation-key" placeholder="e.g. pay_P2K3mN7o..." class="select-input" />
+          <button id="activate-btn" class="btn btn-ghost">Activate</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Drawer -->
+  <div id="settings-drawer" class="drawer" role="dialog" aria-label="Settings">
+    <div class="drawer-inner">
+      <div class="drawer-header">
+        <h3>⚙️ Settings</h3>
+        <button class="icon-btn" id="settings-close" aria-label="Close settings">✕</button>
+      </div>
+
+      <div class="setting-group">
+        <label class="setting-label">Sensitivity</label>
+        <input type="range" id="sensitivity" min="1" max="5" value="3" class="slider" />
+        <div class="slider-labels"><span>Loose</span><span>Strict</span></div>
+      </div>
+
+      <div class="setting-group">
+        <label class="setting-label">Break Reminder</label>
+        <div class="setting-row">
+          <span class="setting-desc">Remind me every</span>
+          <select id="break-interval" class="select-input">
+            <option value="0">Off</option>
+            <option value="20">20 min</option>
+            <option value="30">30 min</option>
+            <option value="45" selected>45 min</option>
+            <option value="60">60 min</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="setting-group">
+        <label class="setting-label">Alert Sound</label>
+        <label class="toggle-wrap">
+          <input type="checkbox" id="mute-toggle" class="toggle-input" />
+          <span class="toggle-track"><span class="toggle-thumb"></span></span>
+          <span class="toggle-desc">Mute all sounds</span>
+        </label>
+      </div>
+
+      <div class="setting-group">
+        <label class="setting-label">Accent Color</label>
+        <div class="color-swatches">
+          <button class="swatch active" data-color="purple" style="background:linear-gradient(135deg,#7c4dff,#536dfe)" title="Purple"></button>
+          <button class="swatch" data-color="cyan" style="background:linear-gradient(135deg,#00b4d8,#0077b6)" title="Cyan"></button>
+          <button class="swatch" data-color="emerald" style="background:linear-gradient(135deg,#00c853,#00897b)" title="Emerald"></button>
+          <button class="swatch" data-color="rose" style="background:linear-gradient(135deg,#ff4081,#c2185b)" title="Rose"></button>
+        </div>
+      </div>
+
+      <div class="setting-group">
+        <label class="setting-label">Notifications</label>
+        <label class="toggle-wrap">
+          <input type="checkbox" id="notif-toggle" class="toggle-input" />
+          <span class="toggle-track"><span class="toggle-thumb"></span></span>
+          <span class="toggle-desc">Desktop notifications</span>
+        </label>
+      </div>
+    </div>
+  </div>
+  <div class="drawer-backdrop hidden" id="drawer-backdrop"></div>
+
+  <!-- Main App -->
+  <div id="app" class="app hidden">
+    <header class="header">
+      <div class="brand">
+        <svg class="brand-icon" width="22" height="22" viewBox="0 0 52 52" fill="none" aria-hidden="true">
+          <circle cx="26" cy="26" r="24" stroke="url(#bgl)" stroke-width="2.5"/>
+          <circle cx="26" cy="20" r="6" fill="url(#bgl)" opacity="0.9"/>
+          <path d="M14 40c0-6.627 5.373-12 12-12s12 5.373 12 12" stroke="url(#bgl)" stroke-width="2.5" stroke-linecap="round"/>
+          <defs>
+            <linearGradient id="bgl" x1="4" y1="4" x2="48" y2="48" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#7c4dff"/><stop offset="1" stop-color="#536dfe"/>
+            </linearGradient>
+          </defs>
+        </svg>
+        <span class="brand-text">PostureGuard</span>
+        <span class="brand-badge" id="brand-badge">LIVE</span>
+      </div>
+      <div class="header-right">
+        <button id="summary-btn" class="pill-btn" title="Session Summary">📊 Summary</button>
+        <button id="mute-btn" class="icon-btn" title="Mute alerts" aria-label="Toggle sound">🔔</button>
+        <button id="settings-btn" class="icon-btn" title="Settings" aria-label="Open settings">⚙️</button>
+      </div>
+    </header>
+
+    <main class="dashboard">
+      <!-- LEFT COLUMN -->
+      <section class="col-left">
+        <div class="cam-container" id="cam-container">
+          <video id="webcam" autoplay playsinline></video>
+          <canvas id="canvas"></canvas>
+          <div class="cam-glow" id="cam-glow"></div>
+          <!-- Calibration countdown -->
+          <div id="cal-overlay" class="cal-overlay hidden" aria-live="polite">
+            <p>Sit in your <strong>best posture</strong></p>
+            <div class="cal-num" id="cal-num">3</div>
+            <p class="cal-sub">Hold still…</p>
+          </div>
+          <!-- Fullscreen button -->
+          <button class="cam-fullscreen-btn" id="fullscreen-btn" title="Fullscreen" aria-label="Toggle fullscreen">⛶</button>
+        </div>
+
+        <div class="cam-controls">
+          <button id="cal-btn" class="btn btn-accent btn-cal" disabled>⊕ Calibrate Posture</button>
+          <button id="reset-btn" class="btn btn-ghost">↺ Reset Stats</button>
+          <button id="summary-btn-2" class="btn btn-ghost">📊</button>
+        </div>
+
+        <!-- Score Area Chart (upgraded timeline) -->
+        <div class="timeline-card">
+          <div class="timeline-header">
+            <div class="card-title">Posture Score History <span class="dim">(last 5 min)</span></div>
+            <div class="timeline-legend">
+              <span class="leg good">Good</span>
+              <span class="leg warn">Warn</span>
+              <span class="leg bad">Bad</span>
+            </div>
+          </div>
+          <canvas id="timeline" height="56"></canvas>
+        </div>
+      </section>
+
+      <!-- RIGHT COLUMN -->
+      <aside class="col-right">
+        <!-- Status Card -->
+        <div class="status-card" id="status-card">
+          <!-- Score Ring -->
+          <div class="ring-wrap" aria-label="Posture score">
+            <svg class="score-ring" viewBox="0 0 120 120" width="120" height="120">
+              <circle class="ring-bg" cx="60" cy="60" r="50"/>
+              <circle class="ring-fill" id="ring-fill" cx="60" cy="60" r="50"
+                stroke-dasharray="314" stroke-dashoffset="314"/>
+            </svg>
+            <div class="ring-inner">
+              <div class="ring-value" id="ring-value">—</div>
+              <div class="ring-label">score</div>
+            </div>
+          </div>
+          <div class="status-text" id="status-text">Waiting for Calibration</div>
+          <div class="status-tip" id="status-tip">Click "Calibrate Posture" to begin</div>
+          <!-- Snooze button (visible when bad posture) -->
+          <button class="snooze-btn hidden" id="snooze-btn" title="Snooze alert for 5 min">💤 Snooze 5 min</button>
+        </div>
+
+        <!-- Stats Grid -->
+        <div class="stats-grid">
+          <div class="stat-card">
+            <div class="stat-label">Good Posture</div>
+            <div class="stat-value" id="s-score">—</div>
+            <div class="bar-track"><div class="bar-fill" id="s-bar"></div></div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Slouch Time</div>
+            <div class="stat-value warn" id="s-slouch">0s</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Session</div>
+            <div class="stat-value" id="s-session">0:00</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Best Streak</div>
+            <div class="stat-value accent" id="s-streak">—</div>
+          </div>
+        </div>
+
+        <!-- Achievements -->
+        <div class="card achievements-card">
+          <div class="card-title">🏆 Achievements</div>
+          <div class="achievements-list" id="achievements-list">
+            <div class="badge locked" id="badge-first" title="Complete your first calibration">
+              <span class="badge-icon">🎯</span>
+              <span class="badge-name">First Cal</span>
+            </div>
+            <div class="badge locked" id="badge-5min" title="Maintain good posture for 5 minutes">
+              <span class="badge-icon">⏱️</span>
+              <span class="badge-name">5 Min</span>
+            </div>
+            <div class="badge locked" id="badge-10min" title="10-minute good posture streak">
+              <span class="badge-icon">🔥</span>
+              <span class="badge-name">10 Min</span>
+            </div>
+            <div class="badge locked" id="badge-30min" title="30-minute session">
+              <span class="badge-icon">⚡</span>
+              <span class="badge-name">30 Min</span>
+            </div>
+            <div class="badge locked" id="badge-1hr" title="1-hour session">
+              <span class="badge-icon">💎</span>
+              <span class="badge-name">1 Hour</span>
+            </div>
+            <div class="badge locked" id="badge-perfect" title="90%+ good posture score">
+              <span class="badge-icon">🌟</span>
+              <span class="badge-name">Perfect</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Correction Tips -->
+        <div class="card tips-card">
+          <div class="card-title">💡 Correction Tips</div>
+          <ul id="tips-list">
+            <li>Calibrate while sitting tall, ears over shoulders</li>
+            <li>Keep your screen at eye level</li>
+            <li>Feet flat on the floor, back against chair</li>
+          </ul>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script src="app.js?v=3"></script>
+</body>
+</html>

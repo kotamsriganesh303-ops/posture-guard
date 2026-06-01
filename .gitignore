@@ -1,0 +1,4 @@
+node_modules/
+.env
+payments.json
+.DS_Store

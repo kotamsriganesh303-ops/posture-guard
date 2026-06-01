@@ -1,0 +1,17 @@
+{
+  "name": "postureguard",
+  "version": "3.0.0",
+  "description": "Secure AI Posture Monitoring Web Application with Paywall Integration",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "jsonwebtoken": "^9.0.2",
+    "mongoose": "^8.4.0",
+    "razorpay": "^2.9.2"
+  }
+}
